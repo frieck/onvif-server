@@ -5,6 +5,12 @@ onvif:
     ports: { server: 8081, rtsp: 8554, snapshot: 8580 }
     name: Camera01                    # also the name dvr-motion uses (CAMERAS="1:Camera01")
     uuid: 00000000-0000-4000-8000-000000000001   # unique per camera (uuidgen); keep it once adopted
+    device:                           # optional: what Protect shows (it reads this only when adopting)
+      manufacturer: Intelbras
+      model: Canal 01 - Entrada       # Protect names the camera "<manufacturer> <model>"
+      firmwareVersion: 4.000.00IB002.17
+      serialNumber: DVRSERIAL-CH01     # unique per camera
+      hardwareId: MHDX 1116
     highQuality:
       rtsp: /cam1                     # go2rtc stream
       snapshot: /api/frame.jpeg?src=cam1
@@ -13,6 +19,8 @@ onvif:
       framerate: 15
       bitrate: 2048
       quality: 4
+      h264Profile: High               # optional, default Main: match what the stream really is
+      govLength: 50                   # optional, default = framerate (go2rtc's VAAPI encoder uses -g 50)
     lowQuality:
       rtsp: /cam1_sub
       snapshot: /api/frame.jpeg?src=cam1_sub
@@ -21,6 +29,8 @@ onvif:
       framerate: 7
       bitrate: 160
       quality: 1
+      h264Profile: High
+      govLength: 14                   # the DVR's GOP for this stream
     target:
       hostname: 127.0.0.1             # go2rtc
       ports: { rtsp: 8556, snapshot: 1984 }

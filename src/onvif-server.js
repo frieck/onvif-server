@@ -37,6 +37,17 @@ class OnvifServer {
 
         this.events = new OnvifEvents(this); // MOTION PATCH: motion events
 
+        // What the NVR shows for this camera (optional `device` block in the config).
+        const safeName = this.config.name.replace(/ /g, '_');
+        const device = this.config.device || {};
+        this.deviceInformation = {
+            Manufacturer: device.manufacturer || 'Onvif',
+            Model: device.model || 'Cardinal',
+            FirmwareVersion: device.firmwareVersion || '1.0.0',
+            SerialNumber: device.serialNumber || `${safeName}-0000`,
+            HardwareId: device.hardwareId || `${safeName}-1001`
+        };
+
         this.videoSource = {
             attributes: {
                 token: 'video_src_token'
@@ -78,8 +89,8 @@ class OnvifServer {
                         BitrateLimit: this.config.highQuality.bitrate
                     },
                     H264: {
-                        GovLength: this.config.highQuality.framerate,
-                        H264Profile: 'Main'
+                        GovLength: this.config.highQuality.govLength || this.config.highQuality.framerate,
+                        H264Profile: this.config.highQuality.h264Profile || 'Main'
                     },
                     SessionTimeout: 'PT1000S'
                 }
@@ -120,8 +131,8 @@ class OnvifServer {
                             BitrateLimit: this.config.lowQuality.bitrate
                         },
                         H264: {
-                            GovLength: this.config.lowQuality.framerate,
-                            H264Profile: 'Main'
+                            GovLength: this.config.lowQuality.govLength || this.config.lowQuality.framerate,
+                            H264Profile: this.config.lowQuality.h264Profile || 'Main'
                         },
                         SessionTimeout: 'PT1000S'
                     }
@@ -288,13 +299,7 @@ class OnvifServer {
                     },
                 
                     GetDeviceInformation: (args) => {
-                        return {
-                            Manufacturer: 'Onvif',
-                            Model: 'Cardinal',
-                            FirmwareVersion: '1.0.0',
-                            SerialNumber: `${this.config.name.replace(' ', '_')}-0000`,
-                            HardwareId: `${this.config.name.replace(' ', '_')}-1001`
-                        };
+                        return this.deviceInformation;
                     }
                 
                 }
@@ -437,10 +442,10 @@ class OnvifServer {
                                         </wsa:EndpointReference>
                                         <d:Types>dn:NetworkVideoTransmitter</d:Types>
                                         <d:Scopes>
-                                            onvif://www.onvif.org/type/video_encoder
-                                            onvif://www.onvif.org/type/ptz
-                                            onvif://www.onvif.org/hardware/Onvif
-                                            onvif://www.onvif.org/name/Cardinal
+                                            onvif://www.onvif.org/type/video_encoder${this.config.ptz ? `
+                                            onvif://www.onvif.org/type/ptz` : ''}
+                                            onvif://www.onvif.org/hardware/${encodeURIComponent(this.deviceInformation.Model)}
+                                            onvif://www.onvif.org/name/${encodeURIComponent(this.config.name)}
                                             onvif://www.onvif.org/location/
                                         </d:Scopes>
                                         <d:XAddrs>http://${this.config.hostname}:${this.config.ports.server}/onvif/device_service</d:XAddrs>
