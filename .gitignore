@@ -5,3 +5,4 @@ package-lock.json
 config.yaml
 motion.token
 *.conf
+config.yaml.bak-*
