@@ -105,9 +105,11 @@ VAAPI ffmpeg taking about 100 MB.
 
 Protect reads these only when it adopts a camera, so re-adopt after changing them:
 
-- `device`: manufacturer, model, firmware, serial and hardware id. Protect names the camera
-  "manufacturer model", so a model such as `Canal 01 - Entrada` tells the 14 channels apart. Without
-  it every camera shows as "Onvif Cardinal".
+- `device`: manufacturer, model, firmware, serial and hardware id. Protect names a new camera
+  "manufacturer model" and lists cameras by model, so `gen-config.js` reports the DVR's model for
+  every channel (one entry in Protect's model filter) and the channel in the serial number and
+  hardware id; rename each camera in Protect after adopting it. Without `device` every camera shows
+  as "Onvif Cardinal".
 - `h264Profile` and `govLength` per stream: report what the stream really is (go2rtc's VAAPI
   encoder makes High profile; set its GOP to one second with the `ffmpeg:` override in
   `go2rtc.example.yaml`, because Protect can only start playback on a keyframe and a long GOP makes

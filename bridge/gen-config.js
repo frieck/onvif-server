@@ -125,10 +125,12 @@ function plan(width, height) {
       uuid: old ? old.uuid : crypto.randomUUID(),
       device: {
         manufacturer: 'Intelbras',
-        model: `Canal ${nn} - ${title}`,
+        // The DVR's model, so Protect's model filter shows one entry for all channels. Protect names
+        // a new camera "<manufacturer> <model>": rename each camera in Protect after adopting it.
+        model: type.type,
         firmwareVersion: firmware,
         serialNumber: `${serial.sn}-CH${nn}`,
-        hardwareId: type.type,
+        hardwareId: `Canal ${nn} - ${title}`,
       },
       highQuality: {
         rtsp: `/cam${ch}`,
@@ -157,7 +159,7 @@ function plan(width, height) {
     cameras.push(cam);
     motion.push(`${ch}:${name}`);
     report.push(`${name}  ${String(w + 'x' + h).padEnd(9)} -> ${p.width}x${p.height} ${p.copy ? 'copy     ' : 're-encode'}` +
-      `${SINGLE ? '' : ' + 640x360'}  ${cam.device.model}` +
+      `${SINGLE ? '' : ' + 640x360'}  ${cam.device.hardwareId}` +
       (old ? '  (kept MAC/UUID)' : `  eth${i} ${mac} ${PREFIX}.2${nn}`));
     if (!old)
       pct.push(`pct set ${CTID} -net${i} name=eth${i},bridge=vmbr0,hwaddr=${mac.toUpperCase()},ip=${PREFIX}.2${nn}/24,type=veth,tag=${VLAN}`);
