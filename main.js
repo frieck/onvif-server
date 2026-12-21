@@ -104,11 +104,12 @@ if (args) {
                 logger.info('  Started!');
                 logger.info('');
 
-                if (!proxies[onvifConfig.target.hostname])
-                    proxies[onvifConfig.target.hostname] = {}
-                
-                if (onvifConfig.ports.rtsp && onvifConfig.target.ports.rtsp)
-                    proxies[onvifConfig.target.hostname][onvifConfig.ports.rtsp] = onvifConfig.target.ports.rtsp;
+                // RTSP proxy bound to the camera's own address, so the stream is reachable only through
+                // the virtual camera and not on every network the host is on.
+                if (onvifConfig.ports.rtsp && onvifConfig.target.ports.rtsp) {
+                    const key = `${server.getHostname()}:${onvifConfig.ports.rtsp}`;
+                    proxies[key] = { listen: server.getHostname(), port: onvifConfig.ports.rtsp, host: onvifConfig.target.hostname, targetPort: onvifConfig.target.ports.rtsp };
+                }
                 // Snapshots go through an HTTP proxy that passes only this camera's snapshot paths: a raw
                 // TCP proxy would expose everything else the target serves (go2rtc's API, its config).
                 if (onvifConfig.ports.snapshot && onvifConfig.target.ports.snapshot)
@@ -125,13 +126,11 @@ if (args) {
             }
         }
         
-        for (let destinationAddress in proxies) {
-            for (let sourcePort in proxies[destinationAddress]) {
-                logger.info(`Starting tcp proxy from port ${sourcePort} to ${destinationAddress}:${proxies[destinationAddress][sourcePort]} ...`);
-                tcpProxy.createProxy(sourcePort, destinationAddress, proxies[destinationAddress][sourcePort]);
-                logger.info('  Started!');
-                logger.info('');
-            }
+        for (const p of Object.values(proxies)) {
+            logger.info(`Starting tcp proxy from ${p.listen}:${p.port} to ${p.host}:${p.targetPort} ...`);
+            tcpProxy.createProxy(p.port, p.host, p.targetPort, { hostname: p.listen });
+            logger.info('  Started!');
+            logger.info('');
         }
 
         for (const sp of snapshotProxies) {
