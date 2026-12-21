@@ -34,7 +34,8 @@ const KEYFRAME = Number(opt('--keyframe', '0.5'));
 const gop = (fps) => Math.max(1, Math.round(fps * KEYFRAME));
 // Channels to re-encode even though they are already 16:9, e.g. analog channels whose DVR GOP
 // cannot go below one second (--reencode 7,9).
-const REENCODE = new Set(opt('--reencode', '').split(',').filter(Boolean).map(Number));
+// Also read from REENCODE in /etc/conf.d/dvr-motion, so a later run keeps the choice.
+const REENCODE = new Set(opt('--reencode', process.env.REENCODE || '').split(',').filter(Boolean).map(Number));
 const [FIRST, LAST] = opt('--channels', '1-14').split('-').map(Number);
 const VLAN = opt('--vlan', '30');
 const PREFIX = opt('--prefix', '192.168.30');

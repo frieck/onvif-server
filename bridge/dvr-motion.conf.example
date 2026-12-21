@@ -10,3 +10,5 @@ export CAMERAS="1:Camera01"
 export MOTION_URL=http://127.0.0.1:8099
 export MOTION_TOKEN_FILE=/opt/onvif-server/motion.token
 #export DEBUG=1
+# gen-config.js: channels to re-encode even if already 16:9 (DVR refuses a short GOP on them)
+#export REENCODE=7
