@@ -71,6 +71,10 @@ Protect reads these only when it adopts a camera, so re-adopt after changing the
   encoder makes High profile; set its GOP to one second with the `ffmpeg:` override in
   `go2rtc.example.yaml`, because Protect can only start playback on a keyframe and a long GOP makes
   scrubbing jump; the DVR's own streams use the GOP set on the DVR).
+- `singleStream` (top level for every camera, or per camera): offer the high quality stream as the
+  low quality one too. Protect uses LQ for multi-view, phones and LQ playback, and HQ for full
+  screen; when the two differ in shape or framing the picture jumps as it switches. One stream means
+  one picture and one encode per camera, but multi-view pulls the full stream.
 - Discovery no longer advertises PTZ unless the camera sets `ptz: true`.
 
 ## Notes on the DVR

@@ -1,10 +1,15 @@
 # onvif-server config: one virtual camera per DVR channel, each on its own network interface (MAC).
 # No camera passwords here: Protect asks for them when it adopts the camera.
+# singleStream: true here makes every camera offer its high quality stream as the low quality one
+# too; a camera can override it with its own singleStream. Protect then shows one picture only (no jump
+# when it switches between HQ and LQ), at the cost of the full stream in multi-view and on phones.
+singleStream: false
 onvif:
   - mac: aa:bb:cc:00:00:01            # MAC of the interface this camera answers on
     ports: { server: 8081, rtsp: 8554, snapshot: 8580 }
     name: Camera01                    # also the name dvr-motion uses (CAMERAS="1:Camera01")
     uuid: 00000000-0000-4000-8000-000000000001   # unique per camera (uuidgen); keep it once adopted
+    # singleStream: true              # optional, per camera: ignore lowQuality and offer highQuality twice
     device:                           # optional: what Protect shows (it reads this only when adopting)
       manufacturer: Intelbras
       model: Canal 01 - Entrada       # Protect names the camera "<manufacturer> <model>"

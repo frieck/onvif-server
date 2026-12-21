@@ -37,6 +37,11 @@ class OnvifServer {
 
         this.events = new OnvifEvents(this); // MOTION PATCH: motion events
 
+        // singleStream: offer the high quality stream as the low quality one too, so the NVR never
+        // switches between two different pictures (and the camera needs one stream, not two).
+        if (this.config.singleStream)
+            this.config.lowQuality = Object.assign({}, this.config.highQuality);
+
         // What the NVR shows for this camera (optional `device` block in the config).
         const safeName = this.config.name.replace(/ /g, '_');
         const device = this.config.device || {};

@@ -89,6 +89,9 @@ if (args) {
         let servers = {}; // MOTION PATCH: by name, for the motion API
 
         for (let onvifConfig of config.onvif) {
+            // `singleStream` at the top of the config is the default for every camera
+            if (onvifConfig.singleStream === undefined && config.singleStream !== undefined)
+                onvifConfig.singleStream = config.singleStream;
             let server = onvifServer.createServer(onvifConfig, logger);
             servers[onvifConfig.name] = server;
             if (server.getHostname()) {
