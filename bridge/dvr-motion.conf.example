@@ -12,3 +12,6 @@ export MOTION_TOKEN_FILE=/opt/onvif-server/motion.token
 #export DEBUG=1
 # gen-config.js: channels to re-encode even if already 16:9 (DVR refuses a short GOP on them)
 #export REENCODE=7
+# gen-config.js: constant quality for the GPU encoder (lower = better and bigger)
+#export QP_HQ=28
+#export QP_LQ=30

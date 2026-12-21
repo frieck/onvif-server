@@ -32,6 +32,11 @@ const SINGLE = args.includes('--single-stream'); // offer HQ only (no low qualit
 // scrubbing (backwards above all) smoother at the cost of some bitrate.
 const KEYFRAME = Number(opt('--keyframe', '0.5'));
 const gop = (fps) => Math.max(1, Math.round(fps * KEYFRAME));
+// Constant quality for the GPU encoder. Intel's VBR undershoots badly (a 3 Mb/s target gave
+// 0.5 Mb/s at dusk, from a 2 Mb/s source, and the picture fell apart); CQP spends what each scene
+// needs. qp 28 keeps the DVR's detail at about 1.5x the source bitrate.
+const QP_HQ = Number(opt('--qp', process.env.QP_HQ || '28'));
+const QP_LQ = Number(opt('--qp-lq', process.env.QP_LQ || '30'));
 // Channels to re-encode even though they are already 16:9, e.g. analog channels whose DVR GOP
 // cannot go below one second (--reencode 7,9).
 // Also read from REENCODE in /etc/conf.d/dvr-motion, so a later run keeps the choice.
@@ -116,12 +121,12 @@ function plan(width, height) {
       if (Number(v('GOP')) !== gop(fps)) dvrFixes.push([`Encode[${i}].MainFormat[0].Video.GOP=${gop(fps)}`]);
     } else {
       streams.push(`  cam${ch}: "ffmpeg:${rtspUrl(ch)}#video=h264#width=${p.width}#height=${p.height}#hardware=vaapi` +
-        `#raw=-rc_mode VBR -b:v ${p.bitrate} -maxrate ${p.maxrate}"`);
+        `#raw=-rc_mode CQP -qp ${QP_HQ}"`);
     }
     const subFps = Number(v('FPS', 'ExtraFormat[0]')) || 7;
     if (!SINGLE) {
       streams.push(`  cam${ch}_sub: "ffmpeg:${rtspUrl(ch, 1)}#video=h264#width=640#height=360#hardware=vaapi` +
-        `#raw=-rc_mode VBR -b:v 400k -maxrate 600k"`);
+        `#raw=-rc_mode CQP -qp ${QP_LQ}"`);
       const x = (k) => v(k, 'ExtraFormat[0]');
       if (x('Compression') !== 'H.264') dvrFixes.push([`Encode[${i}].ExtraFormat[0].Video.Compression=H.264`]);
       if (Number(x('BitRate')) < 512 || Number(x('GOP')) !== subFps)

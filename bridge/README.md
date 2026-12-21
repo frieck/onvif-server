@@ -83,7 +83,8 @@ MAC, UUID and ports of cameras that already exist so Protect keeps them adopted.
 - high quality, from the DVR's main stream: channels that are not square-pixel 16:9 (1080N
   960x1080, 960H 960x480) are re-encoded on the GPU to 1920x1080 or 1280x720 with a VBR cap; 16:9
   channels are passed through untouched;
-- low quality, 640x360 from the DVR's sub stream (D1, also not square-pixel), re-encoded on the GPU.
+- low quality, 640x360 from the DVR's sub stream (D1, also not square-pixel), re-encoded on the GPU
+  (`--qp-lq`, default 30).
 
 It also sets the DVR up so the streams never change under Protect: the motion and alarm encode
 profiles match the normal one (these DVRs switch the main stream to them on every event, and they
