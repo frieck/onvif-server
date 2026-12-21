@@ -1,6 +1,12 @@
 # /opt/go2rtc.yaml (chmod 600: it holds the DVR password)
+# Only onvif-server (on 127.0.0.1) needs go2rtc: keep its API and RTSP off the network, or anyone
+# who reaches the host can read this file, DVR passwords included, from /api/config.
+api:
+  listen: "127.0.0.1:1984"
 rtsp:
-  listen: ":8556"
+  listen: "127.0.0.1:8556"
+webrtc:
+  listen: ""
 ffmpeg:
   # One keyframe per second at 15 fps. The default template uses -g 50 (3.3 s at 15 fps), which makes
   # scrubbing in Protect jump and stall, since it can only start playback on a keyframe.

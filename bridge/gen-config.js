@@ -166,7 +166,11 @@ function plan(width, height) {
   }
 
   const go2rtc = [
-    'rtsp:', '  listen: ":8556"',
+    // Only onvif-server (127.0.0.1) talks to go2rtc. Its API would otherwise hand anyone on the
+    // network the config, DVR passwords included.
+    'api:', '  listen: "127.0.0.1:1984"',
+    'rtsp:', '  listen: "127.0.0.1:8556"',
+    'webrtc:', '  listen: ""',
     'ffmpeg:',
     '  # one keyframe per second whatever the frame rate, so Protect can seek precisely',
     '  h264/vaapi: "-c:v h264_vaapi -g 30 -force_key_frames expr:gte(t,n_forced*1) -bf 0 -profile:v high -level:v 4.1 -sei:v 0"',
