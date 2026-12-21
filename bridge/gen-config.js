@@ -36,7 +36,10 @@ const gop = (fps) => Math.max(1, Math.round(fps * KEYFRAME));
 // 0.5 Mb/s at dusk, from a 2 Mb/s source, and the picture fell apart); CQP spends what each scene
 // needs. qp 28 keeps the DVR's detail at about 1.5x the source bitrate.
 const QP_HQ = Number(opt('--qp', process.env.QP_HQ || '28'));
-const QP_LQ = Number(opt('--qp-lq', process.env.QP_LQ || '30'));
+const QP_LQ = Number(opt('--qp-lq', process.env.QP_LQ || '28'));
+// Low quality stream size. Protect shows it in multi-view, on phones in auto quality and in LQ
+// playback; 960x540 is clearly sharper than 640x360 without matching the 720p channels' HQ.
+const [LQ_W, LQ_H] = opt('--lq', process.env.LQ_SIZE || '960x540').split('x').map(Number);
 // Channels to re-encode even though they are already 16:9, e.g. analog channels whose DVR GOP
 // cannot go below one second (--reencode 7,9).
 // Also read from REENCODE in /etc/conf.d/dvr-motion, so a later run keeps the choice.
@@ -125,7 +128,7 @@ function plan(width, height) {
     }
     const subFps = Number(v('FPS', 'ExtraFormat[0]')) || 7;
     if (!SINGLE) {
-      streams.push(`  cam${ch}_sub: "ffmpeg:${rtspUrl(ch, 1)}#video=h264#width=640#height=360#hardware=vaapi` +
+      streams.push(`  cam${ch}_sub: "ffmpeg:${rtspUrl(ch, 1)}#video=h264#width=${LQ_W}#height=${LQ_H}#hardware=vaapi` +
         `#raw=-rc_mode CQP -qp ${QP_LQ}"`);
       const x = (k) => v(k, 'ExtraFormat[0]');
       if (x('Compression') !== 'H.264') dvrFixes.push([`Encode[${i}].ExtraFormat[0].Video.Compression=H.264`]);
@@ -163,8 +166,8 @@ function plan(width, height) {
       ...(SINGLE ? {} : { lowQuality: {
         rtsp: `/cam${ch}_sub`,
         snapshot: `/api/frame.jpeg?src=cam${ch}_sub`,
-        width: 640,
-        height: 360,
+        width: LQ_W,
+        height: LQ_H,
         framerate: subFps,
         bitrate: 400,
         quality: 1,
@@ -176,7 +179,7 @@ function plan(width, height) {
     cameras.push(cam);
     motion.push(`${ch}:${name}`);
     report.push(`${name}  ${String(w + 'x' + h).padEnd(9)} -> ${p.width}x${p.height} ${p.copy ? 'copy     ' : 're-encode'}` +
-      `${SINGLE ? '' : ' + 640x360'}  ${cam.device.hardwareId}` +
+      `${SINGLE ? '' : ` + ${LQ_W}x${LQ_H}`}  ${cam.device.hardwareId}` +
       (old ? '  (kept MAC/UUID)' : `  eth${i} ${mac} ${PREFIX}.2${nn}`));
     if (!old)
       pct.push(`pct set ${CTID} -net${i} name=eth${i},bridge=vmbr0,hwaddr=${mac.toUpperCase()},ip=${PREFIX}.2${nn}/24,type=veth,tag=${VLAN}`);

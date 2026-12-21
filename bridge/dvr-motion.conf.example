@@ -14,4 +14,5 @@ export MOTION_TOKEN_FILE=/opt/onvif-server/motion.token
 #export REENCODE=7
 # gen-config.js: constant quality for the GPU encoder (lower = better and bigger)
 #export QP_HQ=28
-#export QP_LQ=30
+#export QP_LQ=28
+#export LQ_SIZE=960x540
