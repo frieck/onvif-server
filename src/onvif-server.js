@@ -6,6 +6,7 @@ const uuid = require('node-uuid');
 const url = require('url');
 const fs = require('fs');
 const os = require('os');
+const { OnvifEvents } = require('./onvif-events'); // MOTION PATCH
 
 Date.prototype.stdTimezoneOffset = function() {
     let jan = new Date(this.getFullYear(), 0, 1);
@@ -33,6 +34,8 @@ class OnvifServer {
 
         if (!this.config.hostname)
             this.config.hostname = getIpAddressFromMac(this.config.mac);
+
+        this.events = new OnvifEvents(this); // MOTION PATCH: motion events
 
         this.videoSource = {
             attributes: {
@@ -224,6 +227,15 @@ class OnvifServer {
                                 Extension: {}
                             };
                         }
+                        // MOTION PATCH: advertise the Events service (PullPoint) for motion
+                        if (args.Category === undefined || args.Category == 'All' || args.Category == 'Events') {
+                            response.Capabilities['Events'] = {
+                                XAddr: `http://${this.config.hostname}:${this.config.ports.server}/onvif/events_service`,
+                                WSSubscriptionPolicySupport: false,
+                                WSPullPointSupport: true,
+                                WSPausableSubscriptionManagerInterfaceSupport: false
+                            };
+                        }
                         if (args.Category === undefined || args.Category == 'All' || args.Category == 'Media') {
                             response.Capabilities['Media'] = {
                                 XAddr: `http://${this.config.hostname}:${this.config.ports.server}/onvif/media_service`,
@@ -251,6 +263,14 @@ class OnvifServer {
                                     Namespace : 'http://www.onvif.org/ver10/device/wsdl',
                                     XAddr : `http://${this.config.hostname}:${this.config.ports.server}/onvif/device_service`,
                                     Version : { 
+                                        Major : 2,
+                                        Minor : 5,
+                                    }
+                                },
+                                { // MOTION PATCH
+                                    Namespace : 'http://www.onvif.org/ver10/events/wsdl',
+                                    XAddr : `http://${this.config.hostname}:${this.config.ports.server}/onvif/events_service`,
+                                    Version : {
                                         Major : 2,
                                         Minor : 5,
                                     }
@@ -333,6 +353,7 @@ class OnvifServer {
     }
 
     listen(request, response) {
+        if (this.events.handle(request, response)) return; // MOTION PATCH
         let action = url.parse(request.url, true).pathname;
         if (action == '/snapshot.png') {
             let image = fs.readFileSync('./resources/snapshot.png');
@@ -346,7 +367,7 @@ class OnvifServer {
     }
 
     startServer() {
-        this.server = http.createServer(this.listen);
+        this.server = http.createServer((request, response) => this.listen(request, response));
 
         this.server.listen(this.config.ports.server, this.config.hostname);
 
@@ -431,7 +452,9 @@ class OnvifServer {
 
                     this.discoveryMessageNo++;
                     let responseBuffer = Buffer.from(response);
-                    return dgram.createSocket('udp4').send(responseBuffer, 0, responseBuffer.length, remote.port, remote.address);
+                    // MOTION PATCH: send the discovery reply from this virtual device's own IP (so each device has a distinct source IP/MAC)
+                    const replySocket = dgram.createSocket('udp4');
+                    return replySocket.bind(0, this.config.hostname, () => replySocket.send(responseBuffer, 0, responseBuffer.length, remote.port, remote.address, () => replySocket.close()));
                 }
             });
         });
@@ -439,6 +462,10 @@ class OnvifServer {
         this.discoverySocket.bind(3702, () => {
             return this.discoverySocket.addMembership('239.255.255.250', this.config.hostname);
         });
+    }
+
+    setMotion(state) { // MOTION PATCH
+        return this.events.setMotion(state);
     }
 
     getHostname() {

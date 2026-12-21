@@ -86,9 +86,11 @@ if (args) {
         }
 
         let proxies = {};
+        let servers = {}; // MOTION PATCH: by name, for the motion API
 
         for (let onvifConfig of config.onvif) {
             let server = onvifServer.createServer(onvifConfig, logger);
+            servers[onvifConfig.name] = server;
             if (server.getHostname()) {
                 logger.info(`Starting virtual onvif server for ${onvifConfig.name} on ${server.getHostname()}:${onvifConfig.ports.server} ...`);
                 server.startServer();
@@ -118,6 +120,31 @@ if (args) {
                 logger.info('  Started!');
                 logger.info('');
             }
+        }
+
+        // MOTION PATCH: motion trigger API, e.g. POST /motion/EufyCam?state=on with "Authorization: Bearer <token>"
+        if (config.motionApi) {
+            const token = fs.readFileSync(config.motionApi.tokenFile, 'utf8').trim();
+            const maxMotion = (config.motionApi.maxMotionSeconds || 120) * 1000;
+            require('http').createServer((req, res) => {
+                const done = (code, msg) => { res.writeHead(code, { 'Content-Type': 'text/plain' }); res.end(msg + '\n'); };
+                const u = new URL(req.url, 'http://localhost');
+                const m = /^\/motion\/([^/]+)$/.exec(u.pathname);
+                if (req.method !== 'POST' || !m) return done(404, 'not found');
+                if (!token || req.headers['authorization'] !== 'Bearer ' + token) return done(401, 'unauthorized');
+                const name = decodeURIComponent(m[1]);
+                const server = servers[name];
+                if (!server) return done(404, 'unknown camera');
+                const state = u.searchParams.get('state');
+                if (state !== 'on' && state !== 'off') return done(400, 'state must be on or off');
+                const changed = server.setMotion(state === 'on');
+                logger.info(`Motion ${state} for ${name}${changed ? '' : ' (unchanged)'}`);
+                clearTimeout(server.motionTimer);
+                if (state === 'on')
+                    server.motionTimer = setTimeout(() => { if (server.setMotion(false)) logger.info(`Motion auto-cleared for ${name}`); }, maxMotion);
+                done(200, 'ok');
+            }).listen(config.motionApi.port, config.motionApi.host);
+            logger.info(`Motion API listening on ${config.motionApi.host}:${config.motionApi.port}`);
         }
 
     } else {
