@@ -1,0 +1,13 @@
+#!/sbin/openrc-run
+name="go2rtc"
+description="go2rtc stream hub"
+command="/usr/local/bin/go2rtc"
+command_args="-config /opt/go2rtc.yaml"
+command_background=true
+supervisor=supervise-daemon
+respawn_delay=5
+respawn_max=0
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/go2rtc.log"
+error_log="/var/log/go2rtc.log"
+depend() { need net; }

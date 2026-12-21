@@ -1,0 +1,7 @@
+# /opt/go2rtc.yaml (chmod 600: it holds the DVR password)
+rtsp:
+  listen: ":8556"
+streams:
+  # 1080P-Lite (960x1080) channel: re-encode on the Intel GPU to a 16:9 1920x1080 picture
+  cam1: "ffmpeg:rtsp://USER:PASSWORD@DVR_IP:554/cam/realmonitor?channel=1&subtype=0#video=h264#width=1920#height=1080#hardware=vaapi"
+  cam1_sub: "rtsp://USER:PASSWORD@DVR_IP:554/cam/realmonitor?channel=1&subtype=1"

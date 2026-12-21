@@ -1,0 +1,12 @@
+# /etc/conf.d/dvr-motion  (chmod 600 root:root, holds the DVR password)
+export DVR_HOST=192.0.2.10
+export DVR_PORT=80
+export DVR_USER=admin
+export DVR_PASS='troque-aqui'
+# Event codes that count as motion. Add SmartMotionHuman,SmartMotionVehicle if the DVR sends them.
+export DVR_CODES=VideoMotion
+# DVR channel (1-based) : camera name in /opt/onvif-server/config.yaml
+export CAMERAS="1:Camera01"
+export MOTION_URL=http://127.0.0.1:8099
+export MOTION_TOKEN_FILE=/opt/onvif-server/motion.token
+#export DEBUG=1

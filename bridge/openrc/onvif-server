@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+name="onvif-server"
+description="Virtual ONVIF cameras (with motion events patch)"
+directory="/opt/onvif-server"
+command="/usr/bin/node"
+command_args="main.js ./config.yaml"
+command_background=true
+supervisor=supervise-daemon
+respawn_delay=5
+respawn_max=0
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/onvif-server.log"
+error_log="/var/log/onvif-server.log"
+depend() { need net; after go2rtc; }

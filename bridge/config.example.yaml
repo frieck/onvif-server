@@ -1,0 +1,33 @@
+# onvif-server config: one virtual camera per DVR channel, each on its own network interface (MAC).
+# No camera passwords here: Protect asks for them when it adopts the camera.
+onvif:
+  - mac: aa:bb:cc:00:00:01            # MAC of the interface this camera answers on
+    ports: { server: 8081, rtsp: 8554, snapshot: 8580 }
+    name: Camera01                    # also the name dvr-motion uses (CAMERAS="1:Camera01")
+    uuid: 00000000-0000-4000-8000-000000000001   # unique per camera (uuidgen); keep it once adopted
+    highQuality:
+      rtsp: /cam1                     # go2rtc stream
+      snapshot: /api/frame.jpeg?src=cam1
+      width: 1920
+      height: 1080
+      framerate: 15
+      bitrate: 2048
+      quality: 4
+    lowQuality:
+      rtsp: /cam1_sub
+      snapshot: /api/frame.jpeg?src=cam1_sub
+      width: 704
+      height: 480
+      framerate: 7
+      bitrate: 160
+      quality: 1
+    target:
+      hostname: 127.0.0.1             # go2rtc
+      ports: { rtsp: 8556, snapshot: 1984 }
+
+# Motion API (Events commit). dvr-motion.js calls it; keep it on 127.0.0.1.
+motionApi:
+  host: 127.0.0.1
+  port: 8099
+  tokenFile: /opt/onvif-server/motion.token
+  maxMotionSeconds: 120               # motion clears itself if no "off" arrives

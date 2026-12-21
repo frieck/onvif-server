@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# OpenRC service: DVR motion -> ONVIF motion. Install as /etc/init.d/dvr-motion,
+# settings in /etc/conf.d/dvr-motion (chmod 600: it holds the DVR password).
+name="dvr-motion"
+description="Intelbras DVR motion events to onvif-server"
+command="/usr/bin/node"
+command_args="/opt/dvr-motion/dvr-motion.js"
+command_background=true
+supervisor=supervise-daemon
+respawn_delay=5
+respawn_max=0
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/dvr-motion.log"
+error_log="/var/log/dvr-motion.log"
+
+depend() {
+	need net
+	after onvif-server
+}

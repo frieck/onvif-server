@@ -1,0 +1,76 @@
+# Bridge: a Dahua/Intelbras DVR in UniFi Protect, with motion
+
+This folder holds what it takes to put every channel of a Dahua-style DVR (tested with an
+Intelbras MHDX 1116) into UniFi Protect as ONVIF third-party cameras, with the DVR's own motion
+detection showing up as motion events in Protect.
+
+```
+DVR --RTSP--> go2rtc (H.264, 1920x1080, VAAPI) --> onvif-server --ONVIF--> UniFi Protect
+DVR --eventManager.cgi--> dvr-motion.js --POST /motion/<name>--> onvif-server --PullPoint--> Protect
+```
+
+- **go2rtc** reads each DVR channel and re-encodes it when needed (Protect shows no H.265 and
+  ignores the 2:1 pixel aspect of 1080P-Lite, so those channels are scaled to 1920x1080).
+- **onvif-server** (this repository) presents each channel as a virtual ONVIF camera with its own
+  MAC and IP. The Events service (PullPoint) and the motion API come from the commit that adds them.
+- **dvr-motion.js** subscribes to the DVR's event stream and sets motion on the matching virtual
+  camera. It needs only Node.js.
+
+Protect needs version 7.1 or later for motion from third-party cameras, and it only reads a
+camera's services when it adopts it: re-adopt a camera after turning events on.
+
+## Files
+
+| File | Installed as |
+|---|---|
+| `dvr-motion.js` | `/opt/dvr-motion/dvr-motion.js` |
+| `dvr-motion.conf.example` | `/etc/conf.d/dvr-motion` (chmod 600, holds the DVR password) |
+| `config.example.yaml` | `/opt/onvif-server/config.yaml` |
+| `go2rtc.example.yaml` | `/opt/go2rtc.yaml` (chmod 600) |
+| `openrc/go2rtc`, `openrc/onvif-server`, `openrc/dvr-motion` | `/etc/init.d/` (Alpine, OpenRC) |
+
+## Install (Alpine LXC)
+
+```sh
+apk add nodejs npm git ffmpeg intel-media-driver
+git clone https://github.com/frieck/onvif-server.git /opt/onvif-server
+cd /opt/onvif-server && npm install
+# go2rtc: put the binary in /usr/local/bin and its config in /opt/go2rtc.yaml
+
+mkdir -p /opt/dvr-motion && cp bridge/dvr-motion.js /opt/dvr-motion/
+cp bridge/config.example.yaml /opt/onvif-server/config.yaml
+(umask 077; head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > /opt/onvif-server/motion.token)
+(umask 077; cp bridge/dvr-motion.conf.example /etc/conf.d/dvr-motion)
+cp bridge/openrc/* /etc/init.d/ && chmod 755 /etc/init.d/go2rtc /etc/init.d/onvif-server /etc/init.d/dvr-motion
+# edit the three config files, then
+for s in go2rtc onvif-server dvr-motion; do rc-update add $s default; rc-service $s start; done
+```
+
+Logs go to `/var/log/go2rtc.log`, `/var/log/onvif-server.log` and `/var/log/dvr-motion.log`.
+
+## Checking it
+
+```sh
+# raise and clear motion by hand
+T=$(cat /opt/onvif-server/motion.token)
+curl -X POST -H "Authorization: Bearer $T" "http://127.0.0.1:8099/motion/Camera01?state=on"
+curl -X POST -H "Authorization: Bearer $T" "http://127.0.0.1:8099/motion/Camera01?state=off"
+# the DVR's own events, as dvr-motion sees them
+tail -f /var/log/dvr-motion.log
+```
+
+## Notes on the DVR
+
+- The CGI API uses Basic authentication. With curl, pass `-g` because of the brackets in
+  `codes=[VideoMotion]`.
+- Each event carries `index`, the channel minus one. `CAMERAS="1:Camera01 2:Camera02"` maps
+  channels to the `name` of each camera in the onvif-server config.
+- Switch every channel to H.264 on the DVR (Protect shows a black picture for H.265).
+
+## Credits
+
+- onvif-server © 2024 Daniela Hasenbring, MIT licence.
+- The Events service and motion API come from
+  [leeshellard/onvif-motion-bridge](https://github.com/leeshellard/onvif-motion-bridge), MIT licence
+  (see `NOTICE-motion-events`).
+- [go2rtc](https://github.com/AlexxIT/go2rtc) by Alexey Khit, MIT licence.
