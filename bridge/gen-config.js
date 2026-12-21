@@ -5,7 +5,8 @@
 // from the DVR itself.
 //
 // Run on the host, with the DVR settings of /etc/conf.d/dvr-motion in the environment:
-//   . /etc/conf.d/dvr-motion && node bridge/gen-config.js [--channels 1-14] [--single-stream] [--write]
+//   . /etc/conf.d/dvr-motion && node bridge/gen-config.js [--channels 1-14] [--single-stream]
+//       [--keyframe 0.5] [--reencode 7] [--write]
 // Each camera gets a high quality stream (the DVR's main stream) and, like a UniFi camera, a
 // small 640x360 low quality one from the DVR's sub stream, both re-encoded to square-pixel 16:9
 // when needed. --single-stream offers the high quality stream twice instead.
@@ -27,6 +28,13 @@ const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : def; };
 const WRITE = args.includes('--write');
 const SINGLE = args.includes('--single-stream'); // offer HQ only (no low quality stream)
+// Seconds between keyframes. Protect can only start playback on a keyframe, so shorter makes
+// scrubbing (backwards above all) smoother at the cost of some bitrate.
+const KEYFRAME = Number(opt('--keyframe', '0.5'));
+const gop = (fps) => Math.max(1, Math.round(fps * KEYFRAME));
+// Channels to re-encode even though they are already 16:9, e.g. analog channels whose DVR GOP
+// cannot go below one second (--reencode 7,9).
+const REENCODE = new Set(opt('--reencode', '').split(',').filter(Boolean).map(Number));
 const [FIRST, LAST] = opt('--channels', '1-14').split('-').map(Number);
 const VLAN = opt('--vlan', '30');
 const PREFIX = opt('--prefix', '192.168.30');
@@ -95,13 +103,16 @@ function plan(width, height) {
     const title = titles[`table.ChannelTitle[${i}].Name`] || `Canal ${nn}`;
     const w = Number(v('Width')), h = Number(v('Height')), fps = Number(v('FPS')) || 15;
     if (v('Compression') !== 'H.264') report.push(`!! channel ${ch} is ${v('Compression')}, switch it to H.264 on the DVR`);
-    const p = plan(w, h);
+    let p = plan(w, h);
+    if (p.copy && REENCODE.has(ch))
+      p = h >= 1080 ? { copy: false, width: 1920, height: 1080, bitrate: '3M', maxrate: '4M', kbps: 3072 }
+                    : { copy: false, width: 1280, height: 720, bitrate: '1500k', maxrate: '2M', kbps: 1536 };
     const name = `Camera${nn}`;
     const old = byName[name];
 
     if (p.copy) {
       streams.push(`  cam${ch}: "${rtspUrl(ch)}"`);
-      if (Number(v('GOP')) !== fps) dvrFixes.push([`Encode[${i}].MainFormat[0].Video.GOP=${fps}`]);
+      if (Number(v('GOP')) !== gop(fps)) dvrFixes.push([`Encode[${i}].MainFormat[0].Video.GOP=${gop(fps)}`]);
     } else {
       streams.push(`  cam${ch}: "ffmpeg:${rtspUrl(ch)}#video=h264#width=${p.width}#height=${p.height}#hardware=vaapi` +
         `#raw=-rc_mode VBR -b:v ${p.bitrate} -maxrate ${p.maxrate}"`);
@@ -141,7 +152,7 @@ function plan(width, height) {
         bitrate: p.copy ? Number(v('BitRate')) : p.kbps,
         quality: 4,
         h264Profile: 'High',
-        govLength: fps,
+        govLength: gop(fps),
       },
       ...(SINGLE ? {} : { lowQuality: {
         rtsp: `/cam${ch}_sub`,
@@ -152,7 +163,7 @@ function plan(width, height) {
         bitrate: 400,
         quality: 1,
         h264Profile: 'High',
-        govLength: subFps,
+        govLength: gop(subFps),
       } }),
       target: { hostname: '127.0.0.1', ports: { rtsp: 8556, snapshot: 1984 } },
     };
@@ -172,8 +183,8 @@ function plan(width, height) {
     'rtsp:', '  listen: "127.0.0.1:8556"',
     'webrtc:', '  listen: ""',
     'ffmpeg:',
-    '  # one keyframe per second whatever the frame rate, so Protect can seek precisely',
-    '  h264/vaapi: "-c:v h264_vaapi -g 30 -force_key_frames expr:gte(t,n_forced*1) -bf 0 -profile:v high -level:v 4.1 -sei:v 0"',
+    `  # a keyframe every ${KEYFRAME} s whatever the frame rate, so Protect can seek precisely`,
+    `  h264/vaapi: "-c:v h264_vaapi -g 60 -force_key_frames expr:gte(t,n_forced*${KEYFRAME}) -bf 0 -profile:v high -level:v 4.1 -sei:v 0"`,
     'streams:', ...streams, '',
   ].join('\n');
   const onvif = yaml.stringify({ ...current, onvif: cameras });

@@ -101,6 +101,36 @@ VAAPI ffmpeg taking about 100 MB.
 . /etc/conf.d/dvr-motion && node /opt/onvif-server/bridge/gen-config.js --write    # apply
 ```
 
+## Keyframes and scrubbing
+
+Protect can only start playback on a keyframe, so long keyframe intervals make scrubbing jump and
+stall, backwards above all. `gen-config.js --keyframe 0.5` (the default) makes the GPU encoder
+emit a keyframe every half second whatever the frame rate, and sets the DVR's GOP to half a second
+on passed-through channels. Some analog channels refuse a GOP below one second of frames; re-encode
+those too with `--reencode <channels>` (e.g. `--reencode 7`).
+
+## Keeping the DVR's traffic off the router
+
+If the DVR sits on another VLAN, every stream the host pulls from it is routed through the gateway.
+On a UniFi console that put ~27 Mb/s through its DPI engine (`dpi-flow` at 64% CPU) and the console
+ran out of CPU and memory: Protect stopped making timeline thumbnails. Give the host a leg on the
+DVR's VLAN instead (`eth14` here), with no default route and no DNS from it (dhcpcd: `interface eth14`,
+`nogateway`, `nooption domain_name_servers, domain_name, domain_search`), so the streams stay on
+the switch. Then firewall that leg, since it sits on a network you may not control:
+
+```sh
+apk add iptables ip6tables
+for t in iptables ip6tables; do
+  $t -N VLAN10_IN; $t -A VLAN10_IN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+  [ $t = iptables ] && $t -A VLAN10_IN -s <dvr-ip> -j ACCEPT && $t -A VLAN10_IN -p udp --dport 68 -j ACCEPT
+  $t -A VLAN10_IN -j DROP; $t -I INPUT -i eth14 -j VLAN10_IN
+done
+rc-service iptables save; rc-service ip6tables save; rc-update add iptables; rc-update add ip6tables
+```
+
+Accept the DVR's address outright: conntrack marks some TCP retransmissions invalid, and dropping
+them stalls the streams.
+
 ## What Protect is told about each camera
 
 Protect reads these only when it adopts a camera, so re-adopt after changing them:
