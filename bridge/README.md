@@ -28,6 +28,7 @@ camera's services when it adopts it: re-adopt a camera after turning events on.
 | `config.example.yaml` | `/opt/onvif-server/config.yaml` |
 | `go2rtc.example.yaml` | `/opt/go2rtc.yaml` (chmod 600) |
 | `openrc/go2rtc`, `openrc/onvif-server`, `openrc/dvr-motion`, `openrc/camera-routes` | `/etc/init.d/` (Alpine, OpenRC) |
+| `logrotate.conf` | `/etc/logrotate.d/camera-bridge` (`apk add logrotate`) |
 | `gen-config.js` | run in place: writes the go2rtc, onvif-server and dvr-motion configs for every DVR channel |
 
 ## Install (Alpine LXC)
@@ -77,9 +78,23 @@ interface, MAC and IP. On a Proxmox LXC that is one `netN` per camera, all on th
 
 `gen-config.js` reads channel names and resolutions from the DVR and writes all of it, keeping the
 MAC, UUID and ports of cameras that already exist so Protect keeps them adopted. It prints the
-`pct set` commands for the new interfaces. Channels that are not square-pixel 16:9 (1080N 960x1080,
-960H 960x480) are re-encoded on the GPU to 1920x1080 or 1280x720 with a VBR bitrate cap; 16:9
-channels are passed through untouched, and their keyframe interval on the DVR is set to one second.
+`pct set` commands for the new interfaces. Like a UniFi camera, each camera offers two streams:
+
+- high quality, from the DVR's main stream: channels that are not square-pixel 16:9 (1080N
+  960x1080, 960H 960x480) are re-encoded on the GPU to 1920x1080 or 1280x720 with a VBR cap; 16:9
+  channels are passed through untouched;
+- low quality, 640x360 from the DVR's sub stream (D1, also not square-pixel), re-encoded on the GPU.
+
+It also sets the DVR up so the streams never change under Protect: the motion and alarm encode
+profiles match the normal one (these DVRs switch the main stream to them on every event, and they
+default to H.265 at 30 fps), a one-second keyframe interval on copied streams, and the sub stream at
+512 kb/s. The DVR rejects long requests, so it sends a few settings per call. `--single-stream`
+offers the high quality stream twice instead of making a low quality one.
+
+Resources measured with 14 channels (12 re-encoded high quality streams) on an i7-10700's UHD 630:
+the GPU's video engine ~45% busy and its render engine ~38%; the container needed 4 cores (one core
+starved ffmpeg and the cameras dropped) and ~1.3 GB of RAM for the high quality streams alone, each
+VAAPI ffmpeg taking about 100 MB.
 
 ```sh
 . /etc/conf.d/dvr-motion && node /opt/onvif-server/bridge/gen-config.js            # dry run
