@@ -105,6 +105,11 @@ VAAPI ffmpeg taking about 100 MB.
 . /etc/conf.d/dvr-motion && node /opt/onvif-server/bridge/gen-config.js --write    # apply
 ```
 
+Re-encoding is needed for those channels: the DVR's streams carry no pixel aspect ratio, and
+UniFi Protect ignores one even when it is there. Passing channel 1 through with
+`-c:v copy -bsf:v h264_metadata=sample_aspect_ratio=2/1` (960x1080 declared as 16:9) still showed a
+squashed picture in Protect.
+
 ## Keyframes and scrubbing
 
 Protect can only start playback on a keyframe, so long keyframe intervals make scrubbing jump and
