@@ -1,0 +1,160 @@
+#!/usr/bin/env node
+// Builds the configuration for every channel of a Dahua/Intelbras DVR: the go2rtc streams, the
+// onvif-server cameras, the dvr-motion channel list and the Proxmox commands that give each
+// camera its own network interface. Channel names, resolutions and the DVR's identity are read
+// from the DVR itself.
+//
+// Run on the host, with the DVR settings of /etc/conf.d/dvr-motion in the environment:
+//   . /etc/conf.d/dvr-motion && node bridge/gen-config.js [--channels 1-14] [--write]
+// Without --write it prints what it would write. With --write it replaces /opt/go2rtc.yaml,
+// /opt/onvif-server/config.yaml and the CAMERAS line of /etc/conf.d/dvr-motion (after a backup).
+//
+// Cameras already in config.yaml keep their MAC, UUID and ports, so Protect keeps them adopted.
+// New camera N gets MAC aa:bb:cc:00:30:NN, IP <prefix>.2NN on interface eth<N-1>.
+'use strict';
+const fs = require('fs');
+const http = require('http');
+const crypto = require('crypto');
+const path = require('path');
+
+const args = process.argv.slice(2);
+const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : def; };
+const WRITE = args.includes('--write');
+const [FIRST, LAST] = opt('--channels', '1-14').split('-').map(Number);
+const VLAN = opt('--vlan', '30');
+const PREFIX = opt('--prefix', '192.168.30');
+const CTID = opt('--ctid', '111');
+const ONVIF_CONFIG = opt('--onvif-config', '/opt/onvif-server/config.yaml');
+const GO2RTC_CONFIG = opt('--go2rtc-config', '/opt/go2rtc.yaml');
+const MOTION_CONF = opt('--motion-conf', '/etc/conf.d/dvr-motion');
+
+const { DVR_HOST, DVR_USER, DVR_PASS } = process.env;
+const DVR_PORT = process.env.DVR_PORT || '80';
+if (!DVR_HOST || !DVR_USER || !DVR_PASS) {
+  console.error('Load the DVR settings first: . /etc/conf.d/dvr-motion');
+  process.exit(2);
+}
+
+const yaml = require(path.join(path.dirname(ONVIF_CONFIG), 'node_modules', 'yaml'));
+
+function cgi(p) {
+  return new Promise((resolve, reject) => {
+    http.get({ host: DVR_HOST, port: DVR_PORT, path: p,
+      headers: { Authorization: 'Basic ' + Buffer.from(`${DVR_USER}:${DVR_PASS}`).toString('base64') } }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => res.statusCode === 200 ? resolve(body) : reject(new Error(`${p}: HTTP ${res.statusCode}`)));
+    }).on('error', reject);
+  });
+}
+const kv = (body) => Object.fromEntries(body.trim().split(/\r?\n/).map((l) => {
+  const i = l.indexOf('='); return [l.slice(0, i).trim(), l.slice(i + 1).trim()];
+}));
+
+// How each DVR resolution becomes a square-pixel 16:9 picture Protect shows correctly.
+function plan(width, height) {
+  if (width * 9 === height * 16) return { copy: true, width, height };         // already 16:9
+  if (height >= 1080) return { copy: false, width: 1920, height: 1080, bitrate: '3M', maxrate: '4M', kbps: 3072 };
+  return { copy: false, width: 1280, height: 720, bitrate: '1500k', maxrate: '2M', kbps: 1536 };
+}
+
+(async () => {
+  const [titles, encode, type, serial, version] = await Promise.all([
+    cgi('/cgi-bin/configManager.cgi?action=getConfig&name=ChannelTitle').then(kv),
+    cgi('/cgi-bin/configManager.cgi?action=getConfig&name=Encode').then(kv),
+    cgi('/cgi-bin/magicBox.cgi?action=getDeviceType').then(kv),
+    cgi('/cgi-bin/magicBox.cgi?action=getSerialNo').then(kv),
+    cgi('/cgi-bin/magicBox.cgi?action=getSoftwareVersion').then(kv),
+  ]);
+  const firmware = (version.version || '').split(',')[0];
+
+  const current = fs.existsSync(ONVIF_CONFIG) ? yaml.parse(fs.readFileSync(ONVIF_CONFIG, 'utf8')) : {};
+  const byName = Object.fromEntries((current.onvif || []).map((c) => [c.name, c]));
+  const rtspUrl = (ch) => `rtsp://${DVR_USER}:${DVR_PASS}@${DVR_HOST}:554/cam/realmonitor?channel=${ch}&subtype=0`;
+
+  const streams = [], cameras = [], motion = [], pct = [], report = [], dvrFixes = [];
+  for (let ch = FIRST; ch <= LAST; ch++) {
+    const i = ch - 1, nn = String(ch).padStart(2, '0');
+    const v = (k) => encode[`table.Encode[${i}].MainFormat[0].Video.${k}`];
+    const title = titles[`table.ChannelTitle[${i}].Name`] || `Canal ${nn}`;
+    const w = Number(v('Width')), h = Number(v('Height')), fps = Number(v('FPS')) || 15;
+    if (v('Compression') !== 'H.264') report.push(`!! channel ${ch} is ${v('Compression')}, switch it to H.264 on the DVR`);
+    const p = plan(w, h);
+    const name = `Camera${nn}`;
+    const old = byName[name];
+
+    if (p.copy) {
+      streams.push(`  cam${ch}: "${rtspUrl(ch)}"`);
+      if (Number(v('GOP')) !== fps) dvrFixes.push(`Encode[${i}].MainFormat[0].Video.GOP=${fps}`);
+    } else {
+      streams.push(`  cam${ch}: "ffmpeg:${rtspUrl(ch)}#video=h264#width=${p.width}#height=${p.height}#hardware=vaapi` +
+        `#raw=-rc_mode VBR -b:v ${p.bitrate} -maxrate ${p.maxrate}"`);
+    }
+
+    const mac = old ? old.mac : `aa:bb:cc:00:30:${nn}`;
+    const cam = {
+      mac,
+      ports: old ? old.ports : { server: 8081, rtsp: 8600 + ch, snapshot: 8700 + ch },
+      name,
+      singleStream: true,
+      uuid: old ? old.uuid : crypto.randomUUID(),
+      device: {
+        manufacturer: 'Intelbras',
+        model: `Canal ${nn} - ${title}`,
+        firmwareVersion: firmware,
+        serialNumber: `${serial.sn}-CH${nn}`,
+        hardwareId: type.type,
+      },
+      highQuality: {
+        rtsp: `/cam${ch}`,
+        snapshot: `/api/frame.jpeg?src=cam${ch}`,
+        width: p.width,
+        height: p.height,
+        framerate: fps,
+        bitrate: p.copy ? Number(v('BitRate')) : p.kbps,
+        quality: 4,
+        h264Profile: 'High',
+        govLength: fps,
+      },
+      target: { hostname: '127.0.0.1', ports: { rtsp: 8556, snapshot: 1984 } },
+    };
+    cameras.push(cam);
+    motion.push(`${ch}:${name}`);
+    report.push(`${name}  ${String(w + 'x' + h).padEnd(9)} -> ${p.width}x${p.height} ${p.copy ? 'copy     ' : 're-encode'}  ${cam.device.model}` +
+      (old ? '  (kept MAC/UUID)' : `  eth${i} ${mac} ${PREFIX}.2${nn}`));
+    if (!old)
+      pct.push(`pct set ${CTID} -net${i} name=eth${i},bridge=vmbr0,hwaddr=${mac.toUpperCase()},ip=${PREFIX}.2${nn}/24,type=veth,tag=${VLAN}`);
+  }
+
+  const go2rtc = [
+    'rtsp:', '  listen: ":8556"',
+    'ffmpeg:',
+    '  # one keyframe per second whatever the frame rate, so Protect can seek precisely',
+    '  h264/vaapi: "-c:v h264_vaapi -g 30 -force_key_frames expr:gte(t,n_forced*1) -bf 0 -profile:v high -level:v 4.1 -sei:v 0"',
+    'streams:', ...streams, '',
+  ].join('\n');
+  const onvif = yaml.stringify({ ...current, onvif: cameras });
+  const cameraLine = `export CAMERAS="${motion.join(' ')}"`;
+
+  console.log(report.join('\n'));
+  if (dvrFixes.length)
+    console.log(`\nDVR keyframe interval (copied streams need one per second):\n  /cgi-bin/configManager.cgi?action=setConfig&${dvrFixes.join('&')}`);
+  if (pct.length) console.log(`\nOn the Proxmox host, then reboot the container:\n${pct.join('\n')}\npct reboot ${CTID}`);
+
+  if (!WRITE) {
+    console.log('\nDry run: nothing written. Add --write to apply.');
+    return;
+  }
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  for (const f of [GO2RTC_CONFIG, ONVIF_CONFIG, MOTION_CONF]) if (fs.existsSync(f)) fs.copyFileSync(f, `${f}.bak-${stamp}`);
+  fs.writeFileSync(GO2RTC_CONFIG, go2rtc, { mode: 0o600 });
+  fs.writeFileSync(ONVIF_CONFIG, onvif);
+  const conf = fs.readFileSync(MOTION_CONF, 'utf8').replace(/^export CAMERAS=.*$/m, cameraLine);
+  fs.writeFileSync(MOTION_CONF, conf, { mode: 0o600 });
+  if (dvrFixes.length) {
+    const r = await cgi(`/cgi-bin/configManager.cgi?action=setConfig&${dvrFixes.join('&')}`);
+    console.log(`DVR keyframe interval: ${r.trim()}`);
+  }
+  console.log(`\nWritten (backups *.bak-${stamp}). Restart go2rtc, onvif-server and dvr-motion.`);
+})().catch((e) => { console.error(e.message); process.exit(1); });

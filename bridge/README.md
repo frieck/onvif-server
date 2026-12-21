@@ -27,7 +27,8 @@ camera's services when it adopts it: re-adopt a camera after turning events on.
 | `dvr-motion.conf.example` | `/etc/conf.d/dvr-motion` (chmod 600, holds the DVR password) |
 | `config.example.yaml` | `/opt/onvif-server/config.yaml` |
 | `go2rtc.example.yaml` | `/opt/go2rtc.yaml` (chmod 600) |
-| `openrc/go2rtc`, `openrc/onvif-server`, `openrc/dvr-motion` | `/etc/init.d/` (Alpine, OpenRC) |
+| `openrc/go2rtc`, `openrc/onvif-server`, `openrc/dvr-motion`, `openrc/camera-routes` | `/etc/init.d/` (Alpine, OpenRC) |
+| `gen-config.js` | run in place: writes the go2rtc, onvif-server and dvr-motion configs for every DVR channel |
 
 ## Install (Alpine LXC)
 
@@ -40,9 +41,9 @@ cd /opt/onvif-server && npm install
 cp bridge/config.example.yaml /opt/onvif-server/config.yaml
 (umask 077; head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > /opt/onvif-server/motion.token)
 (umask 077; cp bridge/dvr-motion.conf.example /etc/conf.d/dvr-motion)
-cp bridge/openrc/* /etc/init.d/ && chmod 755 /etc/init.d/go2rtc /etc/init.d/onvif-server /etc/init.d/dvr-motion
-# edit the three config files, then
-for s in go2rtc onvif-server dvr-motion; do rc-update add $s default; rc-service $s start; done
+cp bridge/openrc/* /etc/init.d/ && chmod 755 /etc/init.d/go2rtc /etc/init.d/onvif-server /etc/init.d/dvr-motion /etc/init.d/camera-routes
+# edit /etc/conf.d/dvr-motion, run gen-config.js (below), then
+for s in camera-routes go2rtc onvif-server dvr-motion; do rc-update add $s default; rc-service $s start; done
 ```
 
 To update later: `cd /opt/onvif-server && git pull && rc-service onvif-server restart && rc-service dvr-motion restart`.
@@ -58,6 +59,31 @@ curl -X POST -H "Authorization: Bearer $T" "http://127.0.0.1:8099/motion/Camera0
 curl -X POST -H "Authorization: Bearer $T" "http://127.0.0.1:8099/motion/Camera01?state=off"
 # the DVR's own events, as dvr-motion sees them
 tail -f /var/log/dvr-motion.log
+```
+
+## One IP per camera
+
+Protect tells cameras apart by address: two virtual cameras on one IP (different ports) become one
+camera in Protect, the second adoption replacing the first. So every camera gets its own network
+interface, MAC and IP. On a Proxmox LXC that is one `netN` per camera, all on the same VLAN:
+
+- camera 1 uses `eth0`; camera N uses `eth<N-1>` with MAC `aa:bb:cc:00:30:NN` and IP `<prefix>.2NN`
+  (static, so keep `.200`-`.254` out of the DHCP range);
+- `openrc/camera-routes` makes each address answer ARP and send traffic only through its own
+  interface (source routing, `arp_ignore`/`arp_announce`); without it the NVR sees addresses jump
+  between MACs;
+- the ONVIF port can be 8081 everywhere, but each camera needs its own RTSP and snapshot ports,
+  because those listen on every address.
+
+`gen-config.js` reads channel names and resolutions from the DVR and writes all of it, keeping the
+MAC, UUID and ports of cameras that already exist so Protect keeps them adopted. It prints the
+`pct set` commands for the new interfaces. Channels that are not square-pixel 16:9 (1080N 960x1080,
+960H 960x480) are re-encoded on the GPU to 1920x1080 or 1280x720 with a VBR bitrate cap; 16:9
+channels are passed through untouched, and their keyframe interval on the DVR is set to one second.
+
+```sh
+. /etc/conf.d/dvr-motion && node /opt/onvif-server/bridge/gen-config.js            # dry run
+. /etc/conf.d/dvr-motion && node /opt/onvif-server/bridge/gen-config.js --write    # apply
 ```
 
 ## What Protect is told about each camera
