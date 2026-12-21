@@ -2,8 +2,9 @@
 # Several virtual cameras on one host, each on its own network interface (own MAC and IP) in the
 # same subnet. Without this, Linux answers ARP for every address on every interface and sends
 # replies out of whichever interface it likes, so the NVR sees addresses jumping between MACs.
-# For every ethN (N >= 1) with an IPv4 address: answer ARP only on that interface and route
-# traffic from its address out of it (table 100+N).
+# For every ethN (N >= 1) with an IPv4 address in eth0's subnet: answer ARP only on that interface
+# and route traffic from its address out of it (table 100+N). Interfaces in other subnets are left
+# alone.
 name="camera-routes"
 description="Source routing and ARP isolation for virtual camera interfaces"
 
@@ -18,6 +19,7 @@ start() {
 		sysctl -q -w net.ipv4.conf.$k.arp_ignore=1 net.ipv4.conf.$k.arp_announce=2 >/dev/null
 	done
 	gw=$(ip route show default dev eth0 | awk '{print $3; exit}')
+	camnet=$(ip -4 route show dev eth0 scope link | awk '{print $1; exit}')
 	for path in /sys/class/net/eth*; do
 		ifname=${path##*/}
 		n=${ifname#eth}
@@ -27,6 +29,9 @@ start() {
 		[ -n "$addr" ] || continue
 		ip4=${addr%/*}
 		net=$(ip -4 route show dev "$ifname" scope link | awk '{print $1; exit}')
+		# Only camera interfaces share eth0's subnet; others (e.g. a leg on the DVR's network) keep
+		# their plain connected route.
+		[ "$net" = "$camnet" ] || { einfo "$ifname $ip4 ($net) not a camera interface, left alone"; continue; }
 		table=$((100 + n))
 		while ip rule del table $table 2>/dev/null; do :; done
 		ip route flush table $table 2>/dev/null
