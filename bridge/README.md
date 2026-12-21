@@ -23,7 +23,7 @@ camera's services when it adopts it: re-adopt a camera after turning events on.
 
 | File | Installed as |
 |---|---|
-| `dvr-motion.js` | `/opt/dvr-motion/dvr-motion.js` |
+| `dvr-motion.js` | run in place from `/opt/onvif-server/bridge/` |
 | `dvr-motion.conf.example` | `/etc/conf.d/dvr-motion` (chmod 600, holds the DVR password) |
 | `config.example.yaml` | `/opt/onvif-server/config.yaml` |
 | `go2rtc.example.yaml` | `/opt/go2rtc.yaml` (chmod 600) |
@@ -37,7 +37,6 @@ git clone https://github.com/frieck/onvif-server.git /opt/onvif-server
 cd /opt/onvif-server && npm install
 # go2rtc: put the binary in /usr/local/bin and its config in /opt/go2rtc.yaml
 
-mkdir -p /opt/dvr-motion && cp bridge/dvr-motion.js /opt/dvr-motion/
 cp bridge/config.example.yaml /opt/onvif-server/config.yaml
 (umask 077; head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > /opt/onvif-server/motion.token)
 (umask 077; cp bridge/dvr-motion.conf.example /etc/conf.d/dvr-motion)
@@ -45,6 +44,8 @@ cp bridge/openrc/* /etc/init.d/ && chmod 755 /etc/init.d/go2rtc /etc/init.d/onvi
 # edit the three config files, then
 for s in go2rtc onvif-server dvr-motion; do rc-update add $s default; rc-service $s start; done
 ```
+
+To update later: `cd /opt/onvif-server && git pull && rc-service onvif-server restart && rc-service dvr-motion restart`.
 
 Logs go to `/var/log/go2rtc.log`, `/var/log/onvif-server.log` and `/var/log/dvr-motion.log`.
 

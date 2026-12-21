@@ -4,7 +4,7 @@
 name="dvr-motion"
 description="Intelbras DVR motion events to onvif-server"
 command="/usr/bin/node"
-command_args="/opt/dvr-motion/dvr-motion.js"
+command_args="/opt/onvif-server/bridge/dvr-motion.js"
 command_background=true
 supervisor=supervise-daemon
 respawn_delay=5
