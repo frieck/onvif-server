@@ -20,7 +20,7 @@ onvif:
       bitrate: 2048
       quality: 4
       h264Profile: High               # optional, default Main: match what the stream really is
-      govLength: 50                   # optional, default = framerate (go2rtc's VAAPI encoder uses -g 50)
+      govLength: 15                   # optional, default = framerate; match go2rtc's -g (see go2rtc.example.yaml)
     lowQuality:
       rtsp: /cam1_sub
       snapshot: /api/frame.jpeg?src=cam1_sub

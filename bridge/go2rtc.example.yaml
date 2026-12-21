@@ -1,6 +1,10 @@
 # /opt/go2rtc.yaml (chmod 600: it holds the DVR password)
 rtsp:
   listen: ":8556"
+ffmpeg:
+  # One keyframe per second at 15 fps. The default template uses -g 50 (3.3 s at 15 fps), which makes
+  # scrubbing in Protect jump and stall, since it can only start playback on a keyframe.
+  h264/vaapi: "-c:v h264_vaapi -g 15 -bf 0 -profile:v high -level:v 4.1 -sei:v 0"
 streams:
   # 1080P-Lite (960x1080) channel: re-encode on the Intel GPU to a 16:9 1920x1080 picture
   cam1: "ffmpeg:rtsp://USER:PASSWORD@DVR_IP:554/cam/realmonitor?channel=1&subtype=0#video=h264#width=1920#height=1080#hardware=vaapi"

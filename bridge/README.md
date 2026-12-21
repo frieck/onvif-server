@@ -68,7 +68,9 @@ Protect reads these only when it adopts a camera, so re-adopt after changing the
   "manufacturer model", so a model such as `Canal 01 - Entrada` tells the 14 channels apart. Without
   it every camera shows as "Onvif Cardinal".
 - `h264Profile` and `govLength` per stream: report what the stream really is (go2rtc's VAAPI
-  encoder makes High profile with a GOP of 50; the DVR's own streams use the GOP set on the DVR).
+  encoder makes High profile; set its GOP to one second with the `ffmpeg:` override in
+  `go2rtc.example.yaml`, because Protect can only start playback on a keyframe and a long GOP makes
+  scrubbing jump; the DVR's own streams use the GOP set on the DVR).
 - Discovery no longer advertises PTZ unless the camera sets `ptz: true`.
 
 ## Notes on the DVR
