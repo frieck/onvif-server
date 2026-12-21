@@ -86,6 +86,7 @@ if (args) {
         }
 
         let proxies = {};
+        let snapshotProxies = []; // HTTP proxies that pass only each camera's own snapshot paths
         let servers = {}; // MOTION PATCH: by name, for the motion API
 
         for (let onvifConfig of config.onvif) {
@@ -108,8 +109,16 @@ if (args) {
                 
                 if (onvifConfig.ports.rtsp && onvifConfig.target.ports.rtsp)
                     proxies[onvifConfig.target.hostname][onvifConfig.ports.rtsp] = onvifConfig.target.ports.rtsp;
+                // Snapshots go through an HTTP proxy that passes only this camera's snapshot paths: a raw
+                // TCP proxy would expose everything else the target serves (go2rtc's API, its config).
                 if (onvifConfig.ports.snapshot && onvifConfig.target.ports.snapshot)
-                    proxies[onvifConfig.target.hostname][onvifConfig.ports.snapshot] = onvifConfig.target.ports.snapshot;
+                    snapshotProxies.push({
+                        name: onvifConfig.name,
+                        host: server.getHostname(),
+                        port: onvifConfig.ports.snapshot,
+                        target: onvifConfig.target,
+                        paths: new Set([onvifConfig.highQuality.snapshot, onvifConfig.lowQuality && onvifConfig.lowQuality.snapshot].filter(Boolean))
+                    });
             } else {
                 logger.error(`Failed to find IP address for MAC address ${onvifConfig.mac}`)
                 return -1;
@@ -123,6 +132,26 @@ if (args) {
                 logger.info('  Started!');
                 logger.info('');
             }
+        }
+
+        for (const sp of snapshotProxies) {
+            require('http').createServer((req, res) => {
+                if (req.method !== 'GET' || !sp.paths.has(req.url)) {
+                    res.writeHead(404, { 'Content-Type': 'text/plain' });
+                    return res.end('not found\n');
+                }
+                const upstream = require('http').get({ host: sp.target.hostname, port: sp.target.ports.snapshot, path: req.url, timeout: 15000 }, (r) => {
+                    res.writeHead(r.statusCode, { 'Content-Type': r.headers['content-type'] || 'image/jpeg' });
+                    r.pipe(res);
+                });
+                upstream.on('timeout', () => upstream.destroy(new Error('timeout')));
+                upstream.on('error', (e) => {
+                    logger.warn(`${sp.name}: snapshot ${req.url} failed: ${e.message}`);
+                    if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain' });
+                    res.end();
+                });
+            }).listen(sp.port, sp.host);
+            logger.info(`Snapshot proxy for ${sp.name} on ${sp.host}:${sp.port} (${[...sp.paths].join(', ')})`);
         }
 
         // MOTION PATCH: motion trigger API, e.g. POST /motion/EufyCam?state=on with "Authorization: Bearer <token>"
